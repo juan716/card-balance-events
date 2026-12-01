@@ -115,7 +115,7 @@ La recepción es **asíncrona**: el 204 significa "lo guardé y lo voy a procesa
 
 ## Reglas de negocio
 
-El enunciado deja mucho sin decir. Estas son las decisiones tomadas.
+El enunciado deja mucho sin decir. Estas son las decisiones tomadas; el detalle y las alternativas descartadas están en [docs/01-reglas-de-negocio.md](docs/01-reglas-de-negocio.md).
 
 | Situación | Qué pasa | Motivo |
 |---|---|---|
@@ -134,6 +134,8 @@ El enunciado deja mucho sin decir. Estas son las decisiones tomadas.
 Se procesa en **orden de llegada**; `ts` es informativo.
 
 ## Notas de diseño
+
+Resumen de lo principal. Las decisiones con sus alternativas están en [docs/02-diseno-tecnico.md](docs/02-diseno-tecnico.md).
 
 **Montos como enteros de 64 bits.** El enunciado dice "pesos, enteros" y el peso colombiano no usa centavos. Nunca se usa punto flotante: redondea y, por encima de 2^53, pierde pesos sin avisar. Al leer el JSON el monto se toma como literal entero, así que `50000.00`, `5e4` o `"50000"` se rechazan en vez de adivinarse. Antes de sumar se verifica el desbordamiento.
 
@@ -176,11 +178,11 @@ set -a && . ./dev.env && set +a && go test -tags e2e -race -count=1 -v ./e2e/
 | Postgres | Integración contra una base real, en un esquema temporal |
 | E2E | 15 escenarios contra el binario real con Postgres: enunciado, duplicados, reversos, montos inválidos, ráfaga de 100 eventos simultáneos, fallo a mitad, caída y recuperación, y logs |
 
-Todo corre con el detector de carreras. Sin `TEST_DATABASE_URL`, las pruebas de Postgres y los E2E se omiten.
+Todo corre con el detector de carreras. Sin `TEST_DATABASE_URL`, las pruebas de Postgres y los E2E se omiten. Los 15 escenarios con su evidencia y la tabla de casos borde están en [docs/04-pruebas.md](docs/04-pruebas.md).
 
 ## Límites conocidos y qué haría en producción
 
-- **Salida gradual.** Lo encendería primero en modo sombra detrás de una bandera: procesar el tráfico real sin mover saldos, comparar contra el saldo del procesador y solo entonces activar. Aquí no se implementó porque no hay sistema anterior ni tráfico real contra qué comparar.
+- **Salida gradual.** Lo encendería primero en modo sombra detrás de una bandera: procesar el tráfico real sin mover saldos, comparar contra el saldo del procesador y solo entonces activar. Aquí no se implementó porque no hay sistema anterior ni tráfico real contra qué comparar. El diseño está en [docs/05-modo-shadow.md](docs/05-modo-shadow.md).
 - **Aviso de vuelta al procesador** en vez de que consulte el resultado, con cortacircuitos y reintentos con espera en esa llamada.
 - **Un trabajador por cuenta** (o una cola particionada por cuenta) para ganar paralelismo sin perder el orden.
 - **Conciliación** periódica contra el procesador, que es lo que detecta las compras rechazadas por saldo y los reversos que nunca se reintentaron.
@@ -232,4 +234,6 @@ Mirando la entrega con distancia, esto es lo que cambiaría o haría distinto.
 | `internal/obs`, `internal/config` | Logs y configuración |
 | `cmd/server` | Arranque y apagado ordenado |
 | `e2e` | Pruebas de punta a punta |
+| `docs` | Reglas de negocio, diseño técnico, prácticas de código, pruebas y diseño del modo shadow |
+| `CLAUDE.md` | Índice e instrucciones para trabajar en el repositorio con un asistente |
 | `ENUNCIADO.md` | Enunciado original |
