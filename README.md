@@ -14,6 +14,7 @@ Con los datos del enunciado (A1 = 200.000, A2 = 50.000 y los tres eventos) el re
 5. [Notas de diseño](#notas-de-diseño)
 6. [Pruebas](#pruebas)
 7. [Límites conocidos y qué haría en producción](#límites-conocidos-y-qué-haría-en-producción)
+8. [Qué habría hecho mejor](#qué-habría-hecho-mejor)
 
 ## Cómo correr
 
@@ -183,9 +184,42 @@ Todo corre con el detector de carreras. Sin `TEST_DATABASE_URL`, las pruebas de 
 - **Aviso de vuelta al procesador** en vez de que consulte el resultado, con cortacircuitos y reintentos con espera en esa llamada.
 - **Un trabajador por cuenta** (o una cola particionada por cuenta) para ganar paralelismo sin perder el orden.
 - **Conciliación** periódica contra el procesador, que es lo que detecta las compras rechazadas por saldo y los reversos que nunca se reintentaron.
-- **Autenticación del procesador** (firma del mensaje) y límite de longitud en los identificadores que envía.
+- **Autenticación del procesador** con firma HMAC del mensaje (o TLS mutuo) y límite de longitud en los identificadores que envía.
 - **Migraciones versionadas** en vez de aplicar el esquema al arrancar.
 - **Métricas y trazas**, además de los logs.
+
+## Qué habría hecho mejor
+
+Mirando la entrega con distancia, esto es lo que cambiaría o haría distinto.
+
+**Alcance.** El enunciado pide una función y sus pruebas, y entregué además un servicio con Postgres y recepción asíncrona. Quise mostrar cómo se comporta la misma lógica con concurrencia y fallos reales, pero eso multiplica la superficie a revisar. Hoy entregaría primero la función sola, y el servicio como una segunda parte claramente separada.
+
+**Planeación.** Antes de programar escribí una especificación de producto, una técnica y un plan de pruebas, pero las cerré demasiado rápido. Varias decisiones cambiaron con el trabajo ya en marcha: la respuesta pasó de síncrona a asíncrona, el almacenamiento de memoria a Postgres, y el reverso parcial entró después. Cada cambio obligó a volver a alinear reglas, contrato y pruebas. Con más tiempo habría dedicado una ronda más al plan: listar primero todas las preguntas que el enunciado deja abiertas, resolverlas con el negocio antes de diseñar, y dejar los criterios de aceptación fijos antes de escribir la primera línea. Habría salido un diseño más simple y con menos retrabajo.
+
+**Dos reglas de negocio que no dejaría así.**
+- *Rechazar el reverso que llega antes que su autorización.* Hace que el saldo final dependa del orden de llegada, y en una lista sin reintentos la compra queda descontada aunque fue anulada. Lo correcto es guardar ese reverso en espera y aplicarlo cuando llegue la autorización, para que el resultado sea el mismo en cualquier orden.
+- *Rechazar una compra ya aprobada por falta de saldo.* El procesador ya le dijo que sí al comercio, así que el rechazo solo hace que nuestro saldo no refleje la realidad. Preferiría registrarla, marcar el sobregiro y alertar. En ambos casos lo ideal habría sido preguntar al negocio antes de decidir.
+
+**Modelo de datos.** El saldo es una columna que se actualiza. Para dinero habría sido mejor un libro de movimientos que solo crece (un asiento por cada evento aplicado) y el saldo como resultado de sumarlo: deja rastro de auditoría y permite reconstruir o conciliar el saldo en cualquier momento.
+
+**Procesamiento en segundo plano.**
+- Con más de una instancia, cada una tendría su propio trabajador: nunca se aplicaría un evento dos veces, pero se perdería la garantía de orden. Faltó repartir el trabajo por cuenta o tomar los pendientes con bloqueo que salte filas ocupadas.
+- Un evento que queda Fallido solo se recupera si el procesador lo reenvía. Faltó un reintento automático posterior y una alerta.
+- El procesador tiene que consultar el resultado; faltó el aviso de vuelta.
+- Un envío repetido responde 204 igual que uno nuevo; sería más claro distinguirlo en la respuesta.
+
+**Operación.**
+- No hay un solo comando que levante todo; faltó un archivo de composición con la base y el servicio.
+- No hay integración continua que corra las pruebas en cada cambio.
+- El esquema se aplica al arrancar; con datos reales usaría migraciones versionadas.
+- Solo hay logs: faltaron métricas (eventos por resultado, tiempo de proceso, pendientes en cola) y trazas.
+
+**Seguridad.**
+- **Falta autenticar al procesador.** Hoy cualquiera que alcance el servicio puede enviar un evento y mover un saldo. Agregaría una firma HMAC: el procesador firma el cuerpo exacto de la petición más una marca de tiempo con un secreto compartido y la envía en una cabecera; el servicio recalcula la firma sobre los bytes recibidos, la compara en tiempo constante y rechaza con 401 lo que no coincida o llegue fuera de una ventana de pocos minutos, para evitar repeticiones. El secreto iría en un gestor de secretos, con rotación que acepte dos claves a la vez. Como alternativa o complemento, TLS mutuo entre el procesador y el servicio.
+- Las rutas de consulta (resultado de un evento y saldo) tampoco piden credenciales; necesitarían autenticación propia.
+- Los identificadores que envía el cliente se registran en el log sin límite de longitud ni de caracteres.
+
+**Pruebas.** El arranque del servicio solo está cubierto por las pruebas de punta a punta, no por pruebas propias. Y las pruebas de invariantes usan semillas fijas; con pruebas basadas en propiedades o *fuzzing* habría explorado más combinaciones de orden y duplicados.
 
 ## Estructura
 
